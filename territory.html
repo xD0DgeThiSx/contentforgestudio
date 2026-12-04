@@ -39,6 +39,15 @@
 .leaflet-tooltip.maptip::before { display: none; }
 .homepin { width: 26px; height: 26px; border-radius: 50%; background: #ffc842; border: 3px solid #07070e; box-shadow: 0 0 0 2px #ffc842, 0 2px 8px rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; color: #07070e; font: 900 12px var(--display); }
 @media (max-width: 480px) { #tmap { height: calc(100vh - 330px); min-height: 360px; } }
+
+/* ---- referral call plan ---- */
+.pill.ref { border-color: transparent; font-weight: 600; }
+.pill.ref.A { background: var(--accent-soft); color: var(--accent); }
+.pill.ref.B { background: var(--tier-a-soft); color: var(--tier-a); }
+.pill.ref.C { color: var(--muted); }
+.pill.ref.none { border-style: dashed; font-weight: 500; }
+.refbox { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 10px; font-size: 14px; line-height: 1.45; }
+.refbox b { color: var(--accent2); }
 </style>
 <title>B's Territory Tracker</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -711,11 +720,27 @@ h1 { font: 700 18px/1.2 var(--display); letter-spacing: 0.02em; color: var(--acc
       c.append(h('button', { type: 'button', class: 'chip', 'aria-pressed': String(filter === f[0]), onclick: function () { filter = f[0]; lsSet('tv-filter', f[0]); renderAll(); } }, f[1]));
     });
   }
+
+  function refPill(o) {
+    if (!o.ctier) return null;
+    if (o.ctier === '-') return h('span', { class: 'pill ref none', text: 'No orders in 11 mo' });
+    return h('span', { class: 'pill ref ' + o.ctier, text: 'Referrals ' + o.ctier + ' \u00b7 ~$' + Number(o.est_comm || 0).toLocaleString() });
+  }
+  function refBox(o) {
+    if (!o.ctier) return null;
+    if (o.ctier === '-') return h('div', { class: 'refbox' }, h('b', { text: 'Referral report: ' }), 'no orders from this office in the last 11 months (Dec 2025 to Oct 2026).');
+    return h('div', { class: 'refbox' },
+      h('div', {}, h('b', { text: 'Referral report (Dec 2025 to Oct 2026)' }), o.shared ? ' \u00b7 shared address, numbers cover the whole address' : ''),
+      h('div', { text: 'Commissionable orders: ' + o.ord_comm + ' \u00b7 Capped: ' + o.ord_cap + ' \u00b7 Last 90 days: ' + o.ord_90d }),
+      h('div', { text: 'Estimated commission: ~$' + Number(o.est_comm || 0).toLocaleString() + ' \u00b7 Suggested tier ' + o.ctier }),
+      o.top_docs ? h('div', { text: 'Top referrers: ' + o.top_docs }) : null);
+  }
   function officeCard(o) {
     var t = tierOf(o), s = statusOf(o), lv = lastVisit(o.id);
     var meta = h('div', { class: 'o-meta' },
       h('span', { class: 'pill' + (PRIO[o.lead] <= 1 ? ' prio' : ''), text: o.lead }),
       o.providers > 1 ? h('span', { text: o.providers + ' providers' }) : null,
+      refPill(o),
       s !== 'To visit' ? h('span', { class: 'pill ' + (s === 'Follow-up' ? 'follow' : s === 'Visited' ? 'done' : 'nofit'), text: s }) : null,
       lv ? h('span', { text: 'Last visit ' + fmtShort(lv) }) : null,
       unconfirmed(o) ? h('span', { class: 'pill verify', text: 'confirm name' }) : null,
@@ -888,6 +913,7 @@ h1 { font: 700 18px/1.2 var(--display); letter-spacing: 0.02em; color: var(--acc
       o.phone ? h('div', {}, 'Phone ', h('a', { href: 'tel:' + o.phone.replace(/[^0-9+]/g, '') }, o.phone)) : null,
       o.fax ? h('div', { class: 'muted', text: 'Fax ' + o.fax }) : null,
       h('div', { class: 'muted', text: o.lead + ' \u00b7 ' + (o.providers || 1) + (o.providers === 1 ? ' provider' : ' providers') + ' \u00b7 ' + o.day + ' \u00b7 ' + o.area }),
+      refBox(o),
       h('div', { class: 'muted', text: 'Name source: ' + (st(id).name ? 'edited by you' : o.src) }),
       o.names ? h('details', {}, h('summary', { text: 'Providers on file' }), h('p', { text: o.specs + '. ' + o.names })) : null,
       h('details', {}, h('summary', { text: 'Fix practice name' }), nameEditor(o)));
@@ -1018,6 +1044,7 @@ h1 { font: 700 18px/1.2 var(--display); letter-spacing: 0.02em; color: var(--acc
           h('span', { class: 'o-meta' },
             h('span', { class: 'pill' + (PRIO[o.lead] <= 1 ? ' prio' : ''), text: o.lead }),
             tierOf(o) ? h('span', { class: 'pill', text: 'Tier ' + tierOf(o) }) : null,
+            refPill(o),
             sx !== 'To visit' ? h('span', { class: 'pill ' + (sx === 'Follow-up' ? 'follow' : sx === 'Visited' ? 'done' : 'nofit'), text: sx }) : null,
             !onlyRem && o.leg ? h('span', { text: '+' + o.leg + ' mi' }) : null,
             lv ? h('span', { text: 'Last ' + fmtShort(lv) }) : null,
