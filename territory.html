@@ -48,6 +48,12 @@
 .pill.ref.none { border-style: dashed; font-weight: 500; }
 .refbox { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 10px; font-size: 14px; line-height: 1.45; }
 .refbox b { color: var(--accent2); }
+/* ---- referral trends filter row ---- */
+.rchips { align-items: center; margin-top: 2px; }
+.rlabel { flex: 0 0 auto; font-family: var(--display); font-size: 11px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--tier-a); padding-right: 4px; }
+.chip.rchip { border-color: rgba(0, 255, 170, 0.45); color: var(--tier-a); }
+.chip.rchip:hover { background: var(--tier-a-soft); border-color: var(--tier-a); color: #fff; box-shadow: 0 0 10px rgba(0, 255, 170, 0.25); }
+.chip.rchip[aria-pressed="true"] { background: var(--tier-a-soft); border-color: var(--tier-a); color: #fff; box-shadow: 0 0 10px rgba(0, 255, 170, 0.3); }
 </style>
 <title>B's Territory Tracker</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -373,6 +379,7 @@ h1 { font: 700 18px/1.2 var(--display); letter-spacing: 0.02em; color: var(--acc
       <div class="filters">
         <input class="search" id="search" type="search" placeholder="Search practice, address, phone or provider" autocomplete="off" aria-label="Search offices">
         <div class="chips" id="chips" role="group" aria-label="Filter"></div>
+        <div class="chips rchips" id="rchips" role="group" aria-label="Referral trends filter"></div>
       </div>
       <div class="progress" id="progress"></div>
       <div id="list"><div class="loading">Loading offices...</div></div>
@@ -434,7 +441,8 @@ h1 { font: 700 18px/1.2 var(--display); letter-spacing: 0.02em; color: var(--acc
 
   var DAYS = ['Day 1', 'Day 2', 'Day 3', 'Day 4', 'Day 5', 'All'];
   var RUN = ['Day 1', 'Day 2', 'Day 3', 'Day 4', 'Day 5'];
-  var FILTERS = [['all', 'All'], ['todo', 'To visit'], ['follow', 'Follow-up'], ['A', 'Tier A'], ['B', 'Tier B'], ['C', 'Tier C'], ['none', 'No tier'], ['refall', 'All referrals'], ['refA', 'Ref A'], ['refB', 'Ref B'], ['refC', 'Ref C'], ['spec', 'Specialty']];
+  var FILTERS = [['all', 'All'], ['todo', 'To visit'], ['follow', 'Follow-up'], ['A', 'Tier A'], ['B', 'Tier B'], ['C', 'Tier C'], ['none', 'No tier']];
+  var RFILTERS = [['refall', 'All referrals'], ['refA', 'Ref A'], ['refB', 'Ref B'], ['refC', 'Ref C'], ['spec', 'Specialty']];
   var STATUSES = ['To visit', 'Visited', 'Follow-up', 'Not a fit'];
   var OUTCOMES = ['Met decision maker', 'Met staff, left info', 'Gatekeeper only', 'Not in / dropped off', 'Follow-up scheduled', 'Not interested'];
   var ROLES = ['Physician', 'NP / PA', 'Office manager', 'Front desk', 'Nurse / MA', 'Referral coordinator', 'Other'];
@@ -727,6 +735,11 @@ h1 { font: 700 18px/1.2 var(--display); letter-spacing: 0.02em; color: var(--acc
     var c = $('#chips'); c.replaceChildren();
     FILTERS.forEach(function (f) {
       c.append(h('button', { type: 'button', class: 'chip', 'aria-pressed': String(filter === f[0]), onclick: function () { filter = f[0]; lsSet('tv-filter', f[0]); renderAll(); } }, f[1]));
+    });
+    var r = $('#rchips'); r.replaceChildren();
+    r.append(h('span', { class: 'rlabel', text: 'Referral trends:' }));
+    RFILTERS.forEach(function (f) {
+      r.append(h('button', { type: 'button', class: 'chip rchip', 'aria-pressed': String(filter === f[0]), onclick: function () { filter = f[0]; lsSet('tv-filter', f[0]); renderAll(); } }, f[1]));
     });
   }
 
