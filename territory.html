@@ -386,6 +386,7 @@ h1 { font: 700 18px/1.2 var(--display); letter-spacing: 0.02em; color: var(--acc
         <button type="button" id="map-near" aria-label="Show offices near my location">Near me</button>
         <button type="button" id="map-hide" aria-pressed="false">Hide worked</button>
         <button type="button" id="map-ref" aria-pressed="false">Referrals A/B/C only</button>
+        <button type="button" id="map-spec" aria-pressed="false">Specialty only</button>
         <button type="button" id="map-fit">Fit all</button>
         <span class="mapcount" id="map-count"></span>
       </div>
@@ -433,7 +434,7 @@ h1 { font: 700 18px/1.2 var(--display); letter-spacing: 0.02em; color: var(--acc
 
   var DAYS = ['Day 1', 'Day 2', 'Day 3', 'Day 4', 'Day 5', 'All'];
   var RUN = ['Day 1', 'Day 2', 'Day 3', 'Day 4', 'Day 5'];
-  var FILTERS = [['all', 'All'], ['todo', 'To visit'], ['follow', 'Follow-up'], ['A', 'Tier A'], ['B', 'Tier B'], ['C', 'Tier C'], ['none', 'No tier'], ['refall', 'All referrals'], ['refA', 'Ref A'], ['refB', 'Ref B'], ['refC', 'Ref C']];
+  var FILTERS = [['all', 'All'], ['todo', 'To visit'], ['follow', 'Follow-up'], ['A', 'Tier A'], ['B', 'Tier B'], ['C', 'Tier C'], ['none', 'No tier'], ['refall', 'All referrals'], ['refA', 'Ref A'], ['refB', 'Ref B'], ['refC', 'Ref C'], ['spec', 'Specialty']];
   var STATUSES = ['To visit', 'Visited', 'Follow-up', 'Not a fit'];
   var OUTCOMES = ['Met decision maker', 'Met staff, left info', 'Gatekeeper only', 'Not in / dropped off', 'Follow-up scheduled', 'Not interested'];
   var ROLES = ['Physician', 'NP / PA', 'Office manager', 'Front desk', 'Nurse / MA', 'Referral coordinator', 'Other'];
@@ -476,6 +477,7 @@ h1 { font: 700 18px/1.2 var(--display); letter-spacing: 0.02em; color: var(--acc
     if (filter === 'follow' && s !== 'Follow-up') return false;
     if ((filter === 'A' || filter === 'B' || filter === 'C') && t !== filter) return false;
     if (filter === 'none' && t) return false;
+    if (filter === 'spec' && !o.spec) return false;
     if (filter === 'refall' && !(o.ctier === 'A' || o.ctier === 'B' || o.ctier === 'C')) return false;
     if (filter.indexOf('ref') === 0 && filter.length === 4 && o.ctier !== filter.charAt(3)) return false;
     if (q) {
@@ -561,11 +563,12 @@ h1 { font: 700 18px/1.2 var(--display); letter-spacing: 0.02em; color: var(--acc
 
   /* map tab */
   var DAYCOL = { 'Day 1': '#5aa9ff', 'Day 2': '#ff8438', 'Day 3': '#00ffaa', 'Day 4': '#b06fff', 'Day 5': '#ffc842' };
-  var tmap = null, tlayer = null, tme = null, tacc = null, watchId = null, lockCenter = true, lastNear = 0, lastLL = null, mapHide = false, mapRef = false, mapFit = true, mapKey = '';
+  var tmap = null, tlayer = null, tme = null, tacc = null, watchId = null, lockCenter = true, lastNear = 0, lastLL = null, mapHide = false, mapRef = false, mapSpec = false, mapFit = true, mapKey = '';
   function mapOffices() {
     return OFFICES.filter(function (o) {
       if (day !== 'All' && o.day !== day) return false;
       if (mapHide && statusOf(o) !== 'To visit') return false;
+      if (mapSpec && !o.spec) return false;
       if (mapRef && !(o.ctier === 'A' || o.ctier === 'B' || o.ctier === 'C')) return false;
       return typeof o.lat === 'number' && typeof o.lon === 'number';
     });
@@ -587,13 +590,14 @@ h1 { font: 700 18px/1.2 var(--display); letter-spacing: 0.02em; color: var(--acc
       tmap.on('dragstart', function () { if (watchId !== null) { lockCenter = false; $('#map-follow').textContent = 'Re-center'; } });
       $('#map-hide').addEventListener('click', function () { mapHide = !mapHide; this.setAttribute('aria-pressed', String(mapHide)); renderMap(); });
       $('#map-ref').addEventListener('click', function () { mapRef = !mapRef; this.setAttribute('aria-pressed', String(mapRef)); renderMap(); });
+      $('#map-spec').addEventListener('click', function () { mapSpec = !mapSpec; this.setAttribute('aria-pressed', String(mapSpec)); renderMap(); });
       $('#map-fit').addEventListener('click', function () { mapFit = true; renderMap(); });
       var lg = $('#map-legend');
       ['Day 1', 'Day 2', 'Day 3', 'Day 4', 'Day 5'].forEach(function (d) { lg.append(h('span', {}, h('i', { style: 'background:' + DAYCOL[d] }), d)); });
       lg.append(h('span', {}, h('i', { class: 'hollow' }), 'Approximate spot'));
       lg.append(h('span', {}, h('i', { style: 'background:#8c8cb6;opacity:.45' }), 'Already worked'));
     }
-    var list = mapOffices(), key = day + '|' + mapHide + '|' + mapRef;
+    var list = mapOffices(), key = day + '|' + mapHide + '|' + mapRef + '|' + mapSpec;
     if (key !== mapKey) { mapKey = key; mapFit = true; }
     tlayer.clearLayers();
     var pts = [];
@@ -602,7 +606,7 @@ h1 { font: 700 18px/1.2 var(--display); letter-spacing: 0.02em; color: var(--acc
       var m = o.approx
         ? L.circleMarker(ll, { radius: 9, weight: 2, dashArray: '3 3', color: done ? '#8c8cb6' : col, fillColor: col, fillOpacity: 0.12 })
         : L.circleMarker(ll, { radius: 9, weight: 2, color: done ? '#8c8cb6' : '#07070e', fillColor: col, fillOpacity: done ? 0.35 : 0.95 });
-      m.bindTooltip(nameOf(o) + (o.ctier === 'A' || o.ctier === 'B' || o.ctier === 'C' ? ' \u00b7 Ref ' + o.ctier : '') + (o.approx ? ' (approx.)' : ''), { className: 'maptip', direction: 'top', offset: [0, -6] });
+      m.bindTooltip(nameOf(o) + (o.ctier === 'A' || o.ctier === 'B' || o.ctier === 'C' ? ' \u00b7 Ref ' + o.ctier : '') + (o.spec ? ' \u00b7 ' + o.spec : '') + (o.approx ? ' (approx.)' : ''), { className: 'maptip', direction: 'top', offset: [0, -6] });
       m.on('click', function () { openSheet(o.id, null); });
       m.addTo(tlayer); pts.push(ll);
     });
@@ -727,9 +731,10 @@ h1 { font: 700 18px/1.2 var(--display); letter-spacing: 0.02em; color: var(--acc
   }
 
   function refPill(o) {
+    if (o.spec && !(o.ctier && o.ctier !== '-')) return h('span', { class: 'pill ref A', text: 'Specialty: ' + o.spec });
     if (!o.ctier) return null;
     if (o.ctier === '-') return h('span', { class: 'pill ref none', text: 'No orders in 11 mo' });
-    return h('span', { class: 'pill ref ' + o.ctier, text: 'Referrals ' + o.ctier + ' \u00b7 ~$' + Number(o.est_comm || 0).toLocaleString() });
+    return h('span', { class: 'pill ref ' + o.ctier, text: 'Referrals ' + o.ctier + ' \u00b7 ~$' + Number(o.est_comm || 0).toLocaleString() + (o.spec ? ' \u00b7 ' + o.spec : '') });
   }
   function refBox(o) {
     if (!o.ctier) return null;
