@@ -54,6 +54,28 @@
 .chip.rchip { border-color: rgba(0, 255, 170, 0.45); color: var(--tier-a); }
 .chip.rchip:hover { background: var(--tier-a-soft); border-color: var(--tier-a); color: #fff; box-shadow: 0 0 10px rgba(0, 255, 170, 0.25); }
 .chip.rchip[aria-pressed="true"] { background: var(--tier-a-soft); border-color: var(--tier-a); color: #fff; box-shadow: 0 0 10px rgba(0, 255, 170, 0.3); }
+
+/* ---- to-dos, contacts, last visit, dictation ---- */
+.micwrap { display: flex; gap: 8px; align-items: flex-start; }
+.micwrap > input, .micwrap > textarea { flex: 1 1 auto; }
+.mic { flex: 0 0 auto; min-width: 46px; min-height: 46px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font-size: 18px; }
+.mic.on { background: #b3261e; border-color: #ff6b61; color: #fff; font-size: 13px; font-weight: 700; animation: micpulse 1.1s infinite; }
+@keyframes micpulse { 50% { box-shadow: 0 0 0 5px rgba(255, 107, 97, 0.25); } }
+.lastbox { border: 1px solid var(--line-strong); border-radius: 10px; padding: 10px 12px; font-size: 14px; line-height: 1.45; display: grid; gap: 3px; }
+.lastbox b { color: var(--accent2); }
+.todo { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; background: var(--surface); }
+.todo.done .tbody { opacity: .55; text-decoration: line-through; }
+.todo .chk { flex: 0 0 auto; width: 28px; height: 28px; min-height: 0; border-radius: 8px; border: 2px solid var(--tier-a); background: transparent; color: var(--tier-a); font-weight: 700; padding: 0; }
+.todo .chk[aria-pressed="true"] { background: var(--tier-a-soft); }
+.todo .tbody { flex: 1 1 auto; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+.todo .ttype { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--accent2); border: 1px solid var(--line-strong); border-radius: 6px; padding: 1px 6px; margin-right: 4px; }
+.todo .tdue { font-size: 12px; color: var(--muted); }
+.todo .tdue.over { color: #ff6b61; font-weight: 600; }
+.todo .tlink { display: block; background: none; border: 0; padding: 0 0 2px; min-height: 0; font-weight: 700; color: var(--cyan); text-align: left; }
+.todo .tdel { flex: 0 0 auto; min-height: 0; border: 0; background: none; color: var(--muted); font-size: 22px; line-height: 1; padding: 0 4px; }
+.todoadd { margin-top: 8px; }
+.contact { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin-bottom: 6px; background: var(--surface); display: grid; gap: 2px; font-size: 14px; }
+.contact a { color: var(--cyan); }
 </style>
 <title>B's Territory Tracker</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -758,6 +780,116 @@ h1 { font: 700 18px/1.2 var(--display); letter-spacing: 0.02em; color: var(--acc
       h('div', { text: 'Estimated commission: ~$' + Number(o.est_comm || 0).toLocaleString() + ' \u00b7 Suggested tier ' + o.ctier }),
       o.top_docs ? h('div', { text: 'Top referrers: ' + o.top_docs }) : null);
   }
+
+  /* ---- to-dos, contacts, dictation ---- */
+  var TTYPES = ['RX', 'Forms / info', 'Callback', 'Supplies', 'Other'];
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  function micBtn(target) {
+    if (!SR) return null;
+    var btn = h('button', { type: 'button', class: 'mic', 'aria-label': 'Dictate with your voice', title: 'Dictate' }, '🎤');
+    var rec = null, on = false;
+    function stop() { on = false; btn.classList.remove('on'); btn.textContent = '🎤'; }
+    btn.addEventListener('click', function () {
+      if (on && rec) { try { rec.stop(); } catch (e) {} return; }
+      rec = new SR(); rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = false;
+      var base = target.value ? target.value.replace(/\s+$/, '') + ' ' : '';
+      rec.onresult = function (ev) {
+        var t = ''; for (var i = 0; i < ev.results.length; i++) t += ev.results[i][0].transcript;
+        target.value = base + t.trim(); target.dispatchEvent(new Event('input'));
+      };
+      rec.onerror = function (ev) { stop(); if (ev && ev.error === 'not-allowed') toast('Allow microphone access for this site in Chrome settings.'); };
+      rec.onend = stop;
+      try { rec.start(); on = true; btn.classList.add('on'); btn.textContent = 'Stop'; } catch (e) { stop(); }
+    });
+    return btn;
+  }
+  function withMic(ctrl) { var m = micBtn(ctrl); return m ? h('div', { class: 'micwrap' }, ctrl, m) : ctrl; }
+  function todosOf(id) { return st(id).todos || []; }
+  function openTodos(id) { return todosOf(id).filter(function (t) { return !t.done; }); }
+  function allOpenTodos() { var r = []; OFFICES.forEach(function (o) { openTodos(o.id).forEach(function (t) { r.push({ o: o, t: t }); }); }); return r; }
+  function setTodos(id, list) { patchOffice(id, { todos: list.length ? list : undefined }); }
+  function addTodo(id, type, text, due) {
+    text = (text || '').trim(); if (!text) { toast('Type or dictate the to-do first.'); return; }
+    setTodos(id, todosOf(id).concat([{ id: newId(), type: type, text: text, due: due || '', done: false, created: Date.now() }])); toast('To-do added');
+  }
+  function toggleTodo(id, tid) {
+    setTodos(id, todosOf(id).map(function (t) { return t.id === tid ? Object.assign({}, t, { done: !t.done, doneAt: !t.done ? Date.now() : undefined }) : t; }));
+  }
+  function delTodo(id, tid) { setTodos(id, todosOf(id).filter(function (t) { return t.id !== tid; })); }
+  function lastWho(id) { var l = (vmap[id] || [])[0]; return l && l.spokeWith ? ' · ' + l.spokeWith : ''; }
+  function todoRow(o, t, showOffice) {
+    var over = t.due && t.due < today();
+    return h('div', { class: 'todo' + (t.done ? ' done' : '') },
+      h('button', { type: 'button', class: 'chk', 'aria-pressed': String(!!t.done), 'aria-label': t.done ? 'Mark not done' : 'Mark done', onclick: function () { toggleTodo(o.id, t.id); } }, t.done ? '✓' : ''),
+      h('div', { class: 'tbody' },
+        showOffice ? h('button', { type: 'button', class: 'tlink', onclick: function (ev) { openSheet(o.id, ev.currentTarget); }, text: nameOf(o) }) : null,
+        h('div', {}, h('span', { class: 'ttype', text: t.type }), t.text),
+        t.due ? h('div', { class: 'tdue' + (over ? ' over' : ''), text: (over ? 'Overdue, was due ' : 'Due ') + fmtLong(t.due) }) : null),
+      h('button', { type: 'button', class: 'tdel', 'aria-label': 'Delete to-do', onclick: function () { delTodo(o.id, t.id); }, text: '×' }));
+  }
+  function renderExtras(c, o) {
+    var id = o.id, last = (vmap[id] || [])[0];
+    c.lastEl.replaceChildren(h('h4', { text: 'Last visit' }));
+    if (!last) c.lastEl.append(h('div', { class: 'muted', text: 'No visits yet.' }));
+    else c.lastEl.append(h('div', { class: 'lastbox' },
+      h('div', {}, h('b', { text: fmtLong(last.date) }), last.outcome ? ' · ' + last.outcome : ''),
+      last.spokeWith ? h('div', { text: 'Spoke with ' + last.spokeWith + (last.role ? ' (' + last.role + ')' : '') }) : null,
+      last.notes ? h('div', { class: 'muted', text: last.notes.length > 180 ? last.notes.slice(0, 177) + '...' : last.notes }) : null,
+      last.nextStep ? h('div', {}, h('b', { text: 'Next: ' }), last.nextStep) : null,
+      last.followUp && !last.done ? h('div', { text: 'Follow-up ' + fmtLong(last.followUp) }) : null));
+
+    var open = openTodos(id), done = todosOf(id).filter(function (t) { return t.done; });
+    var tsel = h('select', { id: 'f-ttype' }, TTYPES.map(function (x) { return h('option', { value: x, text: x }); }));
+    var ttxt = h('input', { id: 'f-ttext', type: 'text', autocomplete: 'off', placeholder: 'Get RX for new patient, drop off forms' });
+    var tdue = h('input', { id: 'f-tdue', type: 'date' });
+    c.todoEl.replaceChildren(h('h4', { text: 'To-dos' + (open.length ? ' (' + open.length + ' open)' : '') }));
+    if (!open.length) c.todoEl.append(h('div', { class: 'muted', text: 'Nothing open for this office.' }));
+    open.forEach(function (t) { c.todoEl.append(todoRow(o, t, false)); });
+    c.todoEl.append(h('div', { class: 'todoadd' },
+      h('div', { class: 'two' }, field('f-ttype', 'Type', tsel), field('f-tdue', 'Due (optional)', tdue)),
+      field('f-ttext', 'New to-do', withMic(ttxt)),
+      h('button', { type: 'button', class: 'btn', onclick: function () { addTodo(id, tsel.value, ttxt.value, tdue.value); } }, 'Add to-do')));
+    if (done.length) c.todoEl.append(h('details', {}, h('summary', { text: 'Done (' + done.length + ')' }), done.map(function (t) { return todoRow(o, t, false); })));
+
+    var cons = st(id).contacts || [];
+    c.contactEl.replaceChildren(h('h4', { text: 'Contacts' }));
+    if (!cons.length) c.contactEl.append(h('div', { class: 'muted', text: 'No contacts yet. Anyone you log under "Spoke with" is saved here automatically.' }));
+    cons.forEach(function (p) {
+      var isMail = p.phone && p.phone.indexOf('@') >= 0;
+      c.contactEl.append(h('div', { class: 'contact' },
+        h('div', {}, h('b', { text: p.name }), p.role ? ' · ' + p.role : ''),
+        p.phone ? h('div', {}, h('a', { href: (isMail ? 'mailto:' : 'tel:') + (isMail ? p.phone : p.phone.replace(/[^0-9+]/g, '')) }, p.phone)) : null,
+        p.note ? h('div', { class: 'muted', text: p.note }) : null,
+        h('div', { class: 'actions' },
+          h('button', { type: 'button', class: 'btn', onclick: function () { c.f.who.value = p.name; c.f.role.value = p.role || ''; c.f.notes.focus(); } }, 'Spoke with'),
+          h('button', { type: 'button', class: 'btn ghost', onclick: function () { var l = cons.filter(function (x) { return x.id !== p.id; }); patchOffice(id, { contacts: l.length ? l : undefined }); } }, 'Remove'))));
+    });
+    var cn = h('input', { id: 'f-cname', type: 'text', autocomplete: 'off', placeholder: 'Name' });
+    var cr = h('input', { id: 'f-crole', type: 'text', autocomplete: 'off', list: 'roles', placeholder: 'Pick or type' });
+    var cp = h('input', { id: 'f-cphone', type: 'text', autocomplete: 'off', placeholder: 'Direct line or email' });
+    var cnote = h('input', { id: 'f-cnote', type: 'text', autocomplete: 'off', placeholder: 'Best time, preferences' });
+    c.contactEl.append(h('details', {}, h('summary', { text: 'Add a contact' }),
+      h('div', { class: 'two' }, field('f-cname', 'Name', cn), field('f-crole', 'Role', cr)),
+      field('f-cphone', 'Direct line / email', cp), field('f-cnote', 'Notes', withMic(cnote)),
+      h('button', { type: 'button', class: 'btn', onclick: function () {
+        var nm = cn.value.trim(); if (!nm) { toast('Add a name first.'); return; }
+        patchOffice(id, { contacts: (st(id).contacts || []).concat([{ id: newId(), name: nm, role: cr.value.trim(), phone: cp.value.trim(), note: cnote.value.trim(), created: Date.now() }]) });
+        toast('Contact saved');
+      } }, 'Save contact')));
+  }
+  var todoFilter = 'all';
+  function renderTodoSection(s) {
+    var all = allOpenTodos(); if (!all.length) return;
+    s.append(h('div', { class: 'group-title', text: 'Office to-dos (' + all.length + ')' }));
+    var chips = h('div', { class: 'chips rchips' });
+    [['all', 'All']].concat(TTYPES.map(function (x) { return [x, x]; })).forEach(function (f) {
+      chips.append(h('button', { type: 'button', class: 'chip rchip', 'aria-pressed': String(todoFilter === f[0]), onclick: function () { todoFilter = f[0]; renderFollow(); } }, f[1]));
+    });
+    s.append(chips);
+    all.filter(function (x) { return todoFilter === 'all' || x.t.type === todoFilter; })
+      .sort(function (a, b) { return (a.t.due || '9999').localeCompare(b.t.due || '9999') || nameOf(a.o).localeCompare(nameOf(b.o)); })
+      .forEach(function (x) { s.append(todoRow(x.o, x.t, true)); });
+  }
   function officeCard(o) {
     var t = tierOf(o), s = statusOf(o), lv = lastVisit(o.id);
     var meta = h('div', { class: 'o-meta' },
@@ -765,7 +897,8 @@ h1 { font: 700 18px/1.2 var(--display); letter-spacing: 0.02em; color: var(--acc
       o.providers > 1 ? h('span', { text: o.providers + ' providers' }) : null,
       refPill(o),
       s !== 'To visit' ? h('span', { class: 'pill ' + (s === 'Follow-up' ? 'follow' : s === 'Visited' ? 'done' : 'nofit'), text: s }) : null,
-      lv ? h('span', { text: 'Last visit ' + fmtShort(lv) }) : null,
+      lv ? h('span', { text: 'Last visit ' + fmtShort(lv) + lastWho(o.id) }) : null,
+      openTodos(o.id).length ? h('span', { class: 'pill follow', text: openTodos(o.id).length + (openTodos(o.id).length > 1 ? ' to-dos' : ' to-do') }) : null,
       unconfirmed(o) ? h('span', { class: 'pill verify', text: 'confirm name' }) : null,
       o.outside ? h('span', { class: 'pill follow', text: 'not on assigned zips' }) : null);
     return h('button', { type: 'button', class: 'office', onclick: function (ev) { openSheet(o.id, ev.currentTarget); } },
@@ -808,9 +941,10 @@ h1 { font: 700 18px/1.2 var(--display); letter-spacing: 0.02em; color: var(--acc
   }
   function renderFollow() {
     var s = $('#v-follow'); s.replaceChildren();
+    renderTodoSection(s);
     var t = today(), wk = addDays(t, 7);
     var pend = visits.filter(function (v) { return v.followUp && !v.done; }).sort(function (a, b) { return a.followUp.localeCompare(b.followUp); });
-    if (!pend.length) { s.append(h('div', { class: 'empty', text: 'No follow-ups yet. When you log a visit with a follow-up date, it shows up here.' })); return; }
+    if (!pend.length) { if (!allOpenTodos().length) s.append(h('div', { class: 'empty', text: 'No follow-ups yet. When you log a visit with a follow-up date, it shows up here.' })); return; }
     [['Overdue', function (v) { return v.followUp < t; }, 'over'], ['Today', function (v) { return v.followUp === t; }, ''],
      ['Next 7 days', function (v) { return v.followUp > t && v.followUp <= wk; }, ''], ['Later', function (v) { return v.followUp > wk; }, '']].forEach(function (g) {
       var list = pend.filter(g[1]); if (!list.length) return;
@@ -890,6 +1024,7 @@ h1 { font: 700 18px/1.2 var(--display); letter-spacing: 0.02em; color: var(--acc
     var statusSel = h('select', { id: 'f-status' }, STATUSES.map(function (x) { return h('option', { value: x, text: x }); }));
     statusSel.addEventListener('change', function () { patchOffice(id, { status: statusSel.value }); });
     var histEl = h('div', { class: 'hist' });
+    var lastEl = h('div', { class: 'sec' }), todoEl = h('div', { class: 'sec' }), contactEl = h('div', { class: 'sec' });
 
     var f = {
       date: h('input', { id: 'f-date', type: 'date', value: today() }),
@@ -906,6 +1041,9 @@ h1 { font: 700 18px/1.2 var(--display); letter-spacing: 0.02em; color: var(--acc
     var sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sh-name' },
       h('div', { class: 's-head' }, nameEl, h('button', { type: 'button', class: 'close', 'aria-label': 'Close', onclick: closeSheet, text: '\u00d7' })),
       infoEl,
+      lastEl,
+      todoEl,
+      contactEl,
       h('div', { class: 'sec' }, h('h4', { text: 'Account tier' }), tierEl),
       h('div', { class: 'sec' }, field('f-status', 'Status', statusSel)),
       h('div', { class: 'sec' }, h('h4', { text: 'Log a visit' }),
@@ -913,13 +1051,13 @@ h1 { font: 700 18px/1.2 var(--display); letter-spacing: 0.02em; color: var(--acc
         h('div', { class: 'two' }, field('f-who', 'Spoke with', f.who), field('f-role', 'Role', f.role)),
         h('datalist', { id: 'roles' }, ROLES.map(function (r) { return h('option', { value: r }); })),
         field('f-outcome', 'Outcome', f.outcome),
-        field('f-notes', 'Notes', f.notes),
+        field('f-notes', 'Notes', withMic(f.notes)),
         h('div', { class: 'hint', text: 'No patient names or details.' }),
-        field('f-next', 'Next step', f.next),
+        field('f-next', 'Next step', withMic(f.next)),
         saveBtn, cancelBtn),
       h('div', { class: 'sec' }, h('h4', { text: 'Visit history' }), histEl));
     root.append(h('div', { class: 'backdrop', onclick: closeSheet }), sheet);
-    sheet._ctx = { o: o, nameEl: nameEl, infoEl: infoEl, tierEl: tierEl, statusSel: statusSel, histEl: histEl, f: f, saveBtn: saveBtn, cancelBtn: cancelBtn };
+    sheet._ctx = { lastEl: lastEl, todoEl: todoEl, contactEl: contactEl, o: o, nameEl: nameEl, infoEl: infoEl, tierEl: tierEl, statusSel: statusSel, histEl: histEl, f: f, saveBtn: saveBtn, cancelBtn: cancelBtn };
     syncSheet();
     sheet.querySelector('.close').focus();
   }
@@ -947,6 +1085,7 @@ h1 { font: 700 18px/1.2 var(--display); letter-spacing: 0.02em; color: var(--acc
     });
     if (c.statusSel.value !== statusOf(o)) c.statusSel.value = statusOf(o);
     renderHistory(c);
+    renderExtras(c, o);
   }
   function nameEditor(o) {
     var inp = h('input', { id: 'f-name', type: 'text', autocomplete: 'off', value: nameOf(o) });
@@ -1010,6 +1149,13 @@ h1 { font: 700 18px/1.2 var(--display); letter-spacing: 0.02em; color: var(--acc
     if (!editing && cur !== 'Not a fit') {
       var ns = (rec.followUp || rec.outcome === 'Follow-up scheduled') ? 'Follow-up' : 'Visited';
       if (ns !== cur) { var next = Object.assign({}, st(o.id), { status: ns }); officeState[o.id] = next; store.setOffice(o.id, next); }
+    }
+    if (rec.spokeWith) {
+      var cs0 = st(openId).contacts || [], lc0 = rec.spokeWith.toLowerCase();
+      if (!cs0.some(function (x) { return (x.name || '').toLowerCase() === lc0; })) {
+        var nx0 = Object.assign({}, st(openId), { contacts: cs0.concat([{ id: newId(), name: rec.spokeWith, role: rec.role || '', phone: '', note: '', created: Date.now() }]) });
+        officeState[openId] = nx0; store.setOffice(openId, nx0);
+      }
     }
     clearForm(f, saveBtn, cancelBtn);
     renderAll(); toast('Visit saved');
